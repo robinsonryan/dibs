@@ -7,6 +7,45 @@ Behavior changes land here in the commit that makes them, not at tag time.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-09-06
+
+### Added
+
+- **An away can be whole days** (migration `2024_01_01_000016_*` adds `all_day` to
+  `dibs_unavailabilities`, boolean, default false). Until now a consumer that wanted "out
+  Monday to Friday" had to fabricate midnight timestamps: they break on the two days a year
+  that are not 24 hours long, and they read back as "12:00 AM – 12:00 AM", which is nobody's
+  words for a day off.
+- **`Data\UnavailabilitySpec::allDay($scope, $from, $until, $timezone, $label, $meta)`** — a
+  one-off from local midnight on `$from` to local midnight on the day **after** `$until`, so
+  the end is exclusive exactly as every other span here is. The days are cut on the away's
+  own clock through `Support\SeriesClock`, so the day the clocks go forward is 23 hours and
+  the day they go back is 25. Both arguments are read as instants **on `$timezone`** and it
+  is the day each falls on there that is taken — a caller naming a day writes it on the
+  away's own clock, because midnight UTC is the day before in Denver. Whole days that end
+  before the day they start are refused with the new reason `all_day.inverted`.
+- **`Data\UnavailabilitySpec::allDayWeekly($scope, $weekdays, $startsOn, $endsOn, $timezone,
+  $label, $meta)`** — the standing form: one window a weekday (0 = Sunday … 6), each running
+  0 to 1440 minutes. An empty list is `windows.required` and a day outside 0–6 is
+  `windows.bounds`, the reasons those refusals already had.
+- **`Models\Unavailability::isAllDay()`**, and `all_day` persisted by
+  `CreateUnavailability` and `UpdateUnavailability` — editing a whole-day away into ordinary
+  hours clears it again.
+- **`UnavailabilitySpec` gained a trailing `bool $allDay = false` constructor parameter**, so
+  every existing call site compiles untouched. `ensureValid()` refuses a hand-built spec
+  flying that flag over a span that is not midnight to midnight on its own clock, or over
+  windows that take only part of their day, with the new reason `all_day.misaligned`: the two
+  static constructors are the sanctioned way to build one, and this keeps the rest honest.
+
+### Changed
+
+- **Nothing about how an away is read.** `covers()`, `intervalsBetween()`, the busy
+  definition and `FindUnavailabilityConflicts` are untouched: a whole-day away is a span (or
+  windows) like any other, and the flag is only ever the away's own account of what it meant.
+- **1440 needed no loosening.** A window's exclusive end could already be 1440 in both
+  `ensureValid()` and the windows table's check constraint; 1441 is still refused. This is now
+  said out loud in the spec and covered by a test, because a whole-day rule depends on it.
+
 ## [0.4.0] - 2026-09-04
 
 ### Changed
