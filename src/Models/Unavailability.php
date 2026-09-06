@@ -41,6 +41,7 @@ use RobinsonRyan\Dibs\Support\TablePrefixer;
  * @property string $scope_type
  * @property string $scope_id
  * @property UnavailabilityKind $kind
+ * @property bool $all_day
  * @property CarbonImmutable|null $starts_at
  * @property CarbonImmutable|null $ends_at
  * @property string $timezone
@@ -63,6 +64,7 @@ class Unavailability extends Model
 
     protected $attributes = [
         'kind' => 'once',
+        'all_day' => false,
         'meta' => '{}',
     ];
 
@@ -78,6 +80,7 @@ class Unavailability extends Model
     {
         return [
             'kind' => UnavailabilityKind::class,
+            'all_day' => 'boolean',
             'starts_at' => 'immutable_datetime',
             'ends_at' => 'immutable_datetime',
             'starts_on' => 'immutable_date',
@@ -91,6 +94,17 @@ class Unavailability extends Model
     protected static function newFactory(): UnavailabilityFactory
     {
         return UnavailabilityFactory::new();
+    }
+
+    /**
+     * Was this away meant as whole days? The span (or the windows) already say
+     * which time it covers, so nothing in the package reads this — it is here
+     * so a consumer can show "Monday to Friday" rather than a pair of midnights,
+     * and can offer the same shape back when the away is edited.
+     */
+    public function isAllDay(): bool
+    {
+        return $this->all_day;
     }
 
     /**

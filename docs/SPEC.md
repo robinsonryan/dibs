@@ -154,6 +154,7 @@ keeps the pool it was booked under.
 | `id` | uuid pk | |
 | `scope_type` / `scope_id` | morph, **not** nullable | whose time it is: a host, or a context whose whole calendar it closes |
 | `kind` | string | `once` \| `weekly` |
+| `all_day` | boolean, default false | the caller meant whole days, not hours. Nothing in the package reads it — the span and the windows still say which time the away covers — but only the away can say that "12:00 AM to 12:00 AM" was never what anybody meant, and a consumer inferring it from midnight instants infers it wrongly on the two days a year that are not 24 hours long |
 | `starts_at` / `ends_at` | timestamptz nullable | the span of a one-off away; null on a standing one |
 | `timezone` | string | IANA zone; the clock a standing away's windows are written on, and stored on a one-off too so an edit can change its shape without inventing one |
 | `starts_on` / `ends_on` | date / date nullable | the local dates a standing away runs between; null end = until it is removed |
@@ -168,7 +169,9 @@ Indexes `(scope_type, scope_id, starts_at)` and `(scope_type, scope_id, kind)`.
 `starts_at_minutes` / `ends_at_minutes` smallint (minutes from local midnight), timestamps.
 Check constraint `ends_at_minutes > starts_at_minutes`; index `(unavailability_id, weekday)`.
 Several rows on one weekday are several stretches of that day, and unlike a series' windows
-they need leave no room between them: an away opens no times.
+they need leave no room between them: an away opens no times. **The end is exclusive and
+1440 is the last value it may take** — midnight the following morning, which is a whole day
+off; 1441 is refused, as it always was.
 
 ### `dibs_bookings`
 | Column | Type | Notes |
@@ -444,10 +447,28 @@ read in **one** query per call, however large the pool.
 windows, clock, dates, an optional label — and `ensureValid()` refuses an incoherent one before
 anything is written, in `InvalidUnavailability` with a machine `reason` the consumer keys on
 (`span.required`, `span.inverted`, `span.forbidden`, `windows.required`, `windows.forbidden`,
-`windows.bounds`, `starts_on.required`, `ends_before_starts`, `timezone.invalid`). Domain rules —
+`windows.bounds`, `starts_on.required`, `ends_before_starts`, `timezone.invalid`,
+`all_day.inverted`, `all_day.misaligned`). Domain rules —
 church hours, a label's length, "not in the past" — stay with the consumer, which is the only place
 that can phrase a refusal for a person to read (N5).
 
+- **Whole days** (0.5.0) are the third way to write an away, and the shape a person actually
+  means by "out Monday to Friday". `UnavailabilitySpec::allDay($scope, $from, $until, $timezone)`
+  is a one-off running from local midnight on `$from` to local midnight on the day **after**
+  `$until` — the end is exclusive, like every span here, so one day is that day and not a
+  minute of the next. Both arguments are read as instants **on `$timezone`** and it is the day
+  each falls on there that is taken, so a caller naming a day writes it on the away's own
+  clock. Because the days are cut on that clock through `Support\SeriesClock`, the day the
+  clocks go forward is 23 hours long and the day they go back is 25; the midnight instants a
+  consumer used to fabricate are 24 either way and cover an hour nobody meant.
+  `UnavailabilitySpec::allDayWeekly($scope, $weekdays, $startsOn, $endsOn, $timezone)` is the
+  standing form — one window a weekday, 0 to 1440 minutes. Both set `all_day`, which
+  `Unavailability::isAllDay()` reads back; `ensureValid()` refuses a hand-built spec flying
+  that flag over a span that is not midnight to midnight on its own clock, or over windows
+  that take only part of their day (`all_day.misaligned`), and `allDay()` refuses whole days
+  that end before the day they start (`all_day.inverted`). Every read path — `covers()`,
+  the busy definition, `FindUnavailabilityConflicts` — is untouched by the flag and reads a
+  whole-day away exactly as it reads any other.
 - **CreateUnavailability(spec)** / **UpdateUnavailability(away, spec)** / **DeleteUnavailability(away)**
   — record, change and remove one. The edit re-reads the row `FOR UPDATE` first and replaces the
   windows wholesale rather than diffing, so narrowing, widening and changing shape are one path.
@@ -602,6 +623,7 @@ per the `verification` skill before any "done" claim.
 | R90 | One definition of busy includes aways (D19): a host-scoped away takes its holder out of `isFree`, `freeHosts`/`freeHolders`, `capacityFor()` and `bookable(requireFreeHost: true)`; a context-scoped away empties the pool and drops every slot in that context from `bookable()` with or without `requireFreeHost`, for its span and only its span; `busyBookings` still answers with bookings only; `exclusive_hosts` reads exactly as it did | `Support\OverlapCheck::isAway()`, `Support\HostAvailability`, `Support\Unavailabilities`, `Slot::scopeBookable()` | `tests/Feature/Away/AwayBusyTest.php` (11 cases) | Done |
 | R91 | `FindUnavailabilityConflicts` names the live appointments an away falls across and no others — a host scope's own, a context scope's whole calendar (the booking's context or its day's) — takes an unsaved spec as readily as a row, and looks forward only from `$from` | `Actions\FindUnavailabilityConflicts` | `tests/Feature/Away/FindUnavailabilityConflictsTest.php` (7 cases) | Done |
 | R92 | `bookable(requireFreeHost:)` with aways present issues a fixed number of the package's own statements, independent of how many days, pools and aways there are | `Slot::reachableSpans()`, `::awayValues()`, `Support\Unavailabilities::coveringPairs()` | `AwayBusyTest` "answers in a fixed number of queries however many days carry aways", `BookableFreeHostTest` "answers in a fixed number of its own queries…" | Done |
+| R93 | Whole days off: `UnavailabilitySpec::allDay()` cuts the span on the away's own clock (a spring-forward day is 23 hours, a fall-back day 25) with an exclusive end on the day after the last, `allDayWeekly()` writes one 0–1440 window a weekday, both set `all_day` for `Unavailability::isAllDay()`, the edit clears it again, a window may end at 1440 and no later, and a hand-built spec claiming whole days it does not cover is refused | `Data\UnavailabilitySpec::allDay()`/`allDayWeekly()`/`ensureWholeDaysAreWhole()`, `Models\Unavailability::isAllDay()`, `Actions\CreateUnavailability`/`UpdateUnavailability`, migration `2024_01_01_000016_*` | `tests/Feature/Away/AllDayAwayTest.php` (18 cases), `FindUnavailabilityConflictsTest` "names the appointments inside a whole day off, at any hour of it" | Done |
 
 ## 9a. Non-goals (explicit exclusions)
 

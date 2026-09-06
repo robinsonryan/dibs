@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use RobinsonRyan\Dibs\Actions\CancelBooking;
 use RobinsonRyan\Dibs\Actions\FindUnavailabilityConflicts;
+use RobinsonRyan\Dibs\Data\UnavailabilitySpec;
 use RobinsonRyan\Dibs\Data\WindowSpec;
 use RobinsonRyan\Dibs\Models\Availability;
 use RobinsonRyan\Dibs\Models\Booking;
@@ -155,4 +156,24 @@ it('says nothing when an away falls on an empty evening', function (): void {
     $away = markAway(onceSpec($bishop, '2026-03-08 18:00:00', '2026-03-08 21:00:00'));
 
     expect(conflictIds($away))->toBe([]);
+});
+
+it('names the appointments inside a whole day off, at any hour of it', function (): void {
+    $bishop = user('Bishop');
+
+    // Denver's 8 March runs 07:00 UTC to 06:00 UTC on the ninth — a day the
+    // clocks shorten, and the appointment just past its end is outside.
+    $morning = appointmentAt('2026-03-08 15:00:00', $bishop);
+    $evening = appointmentAt('2026-03-09 02:30:00', $bishop);
+    appointmentAt('2026-03-09 06:00:00', $bishop);
+    appointmentAt('2026-03-08 06:00:00', $bishop);
+
+    $away = markAway(UnavailabilitySpec::allDay(
+        $bishop,
+        CarbonImmutable::parse('2026-03-08', 'America/Denver'),
+        CarbonImmutable::parse('2026-03-08', 'America/Denver'),
+        'America/Denver',
+    ));
+
+    expect(conflictIds($away))->toBe([$morning->id, $evening->id]);
 });

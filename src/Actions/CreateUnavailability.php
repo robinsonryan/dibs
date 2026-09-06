@@ -28,6 +28,7 @@ final class CreateUnavailability
                 'scope_type' => $spec->scope->getMorphClass(),
                 'scope_id' => (string) $spec->scope->getKey(),
                 'kind' => $spec->kind,
+                'all_day' => $spec->allDay,
                 'starts_at' => $spec->startsAt,
                 'ends_at' => $spec->endsAt,
                 'timezone' => $spec->timezone,
