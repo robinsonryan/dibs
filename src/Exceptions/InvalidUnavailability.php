@@ -30,6 +30,10 @@ final class InvalidUnavailability extends DibsException
 
     public const TIMEZONE_INVALID = 'timezone.invalid';
 
+    public const ALL_DAY_INVERTED = 'all_day.inverted';
+
+    public const ALL_DAY_MISALIGNED = 'all_day.misaligned';
+
     public function __construct(public readonly string $reason, string $message)
     {
         parent::__construct($message);
