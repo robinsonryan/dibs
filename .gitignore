@@ -22,3 +22,4 @@ coverage/
 .claude/scheduled_tasks
 .claude/scheduled_tasks.lock
 .claude/worktrees
+start.log
