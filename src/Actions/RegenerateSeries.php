@@ -313,7 +313,7 @@ final class RegenerateSeries
 
     /**
      * @param  Collection<int, Availability>  $occurrences
-     * @param  Closure(Builder<\Illuminate\Database\Eloquent\Model>): mixed  $constraint
+     * @param  Closure(Builder<Slot>): mixed  $constraint
      * @return array<string, true>
      */
     private function idsWhere(Collection $occurrences, Closure $constraint): array

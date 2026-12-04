@@ -118,8 +118,10 @@ final class OverlapCheck
      * restates it as column-to-column SQL because it compares two slot rows
      * rather than a row against two bound instants (B37).
      *
-     * @param  Builder<Model>  $slots
-     * @return Builder<Model>
+     * @template TSlot of Model
+     *
+     * @param  Builder<TSlot>  $slots
+     * @return Builder<TSlot>
      */
     public static function overlappingSlots(Builder $slots, CarbonInterface $start, CarbonInterface $end): Builder
     {
